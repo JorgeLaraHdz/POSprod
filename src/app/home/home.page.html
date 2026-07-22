@@ -1,0 +1,765 @@
+<ion-content class="admin-page">
+  <header class="admin-header">
+    <div class="brand-area">
+      <div class="brand-icon">
+        <ion-icon name="storefront-outline"></ion-icon>
+      </div>
+      <div>
+        <h1>Dashboard</h1>
+        <p>{{ currentUserName }}</p>
+      </div>
+    </div>
+
+    <nav class="top-nav" aria-label="Navegacion principal">
+      <a routerLink="/home" class="active">
+        <ion-icon name="stats-chart-outline"></ion-icon>
+        Dashboard
+      </a>
+      <a routerLink="/pos">
+        <ion-icon name="wallet-outline"></ion-icon>
+        Caja
+      </a>
+      <a routerLink="/productos">
+        <ion-icon name="pricetag-outline"></ion-icon>
+        Productos
+      </a>
+      <button type="button" (click)="logout()">
+        <ion-icon name="log-out-outline"></ion-icon>
+        Salir
+      </button>
+    </nav>
+
+    <div class="date-actions">
+      <label>
+        <ion-icon name="calendar-outline"></ion-icon>
+        <input
+          type="date"
+          [(ngModel)]="selectedDate"
+          (change)="refreshAll()"
+          aria-label="Fecha para ventas y cortes diarios"
+        >
+      </label>
+      <button type="button" (click)="refreshAll()">
+        <ion-icon name="refresh-outline"></ion-icon>
+        Actualizar
+      </button>
+    </div>
+  </header>
+
+  <main class="admin-layout">
+    <section class="metric-grid" *ngIf="dashboard">
+      <article class="metric-card sales">
+        <span>Ventas del día</span>
+        <strong>${{ dashboard.today.netSales | number:'1.2-2' }}</strong>
+        <small [class.good]="salesDelta >= 0" [class.bad]="salesDelta < 0">
+          {{ salesDelta >= 0 ? '+' : '' }}${{ salesDelta | number:'1.2-2' }} vs día anterior
+        </small>
+      </article>
+
+      <article class="metric-card cash">
+        <span>Efectivo esperado</span>
+        <strong>${{ dashboard.today.cashSales | number:'1.2-2' }}</strong>
+        <small>{{ dashboard.today.salesCount }} ventas</small>
+      </article>
+
+      <article class="metric-card people">
+        <span>Cortes pendientes</span>
+        <strong>{{ dashboard.people.pendingClosures.length }}</strong>
+        <small>{{ dashboard.people.closedToday }} cerrados</small>
+      </article>
+
+      <article class="metric-card stock">
+        <span>Bajo stock</span>
+        <strong>{{ dashboard.inventory.lowStockCount }}</strong>
+        <small>${{ dashboard.inventory.inventoryValue | number:'1.2-2' }} inventario</small>
+      </article>
+    </section>
+
+    <section class="feedback success" *ngIf="message">{{ message }}</section>
+    <section class="feedback error" *ngIf="error">
+      <ion-icon name="alert-circle-outline"></ion-icon>
+      {{ error }}
+    </section>
+
+    <section class="dashboard-grid" *ngIf="dashboard">
+      <article class="panel sales-panel">
+        <div class="panel-title">
+          <div>
+            <span>Ventas del día</span>
+            <h2>{{ dashboard.businessDate }}</h2>
+          </div>
+          <ion-icon name="stats-chart-outline"></ion-icon>
+        </div>
+
+        <div class="summary-strip">
+          <div>
+            <span>Ticket prom.</span>
+            <strong>${{ dashboard.today.averageTicket | number:'1.2-2' }}</strong>
+          </div>
+          <div>
+            <span>Articulos</span>
+            <strong>{{ dashboard.today.itemsSold | number:'1.0-3' }}</strong>
+          </div>
+          <div>
+            <span>Mes</span>
+            <strong>${{ dashboard.month.netSales | number:'1.2-2' }}</strong>
+          </div>
+        </div>
+
+        <div class="payment-list">
+          <div class="list-row" *ngFor="let payment of dashboard.today.payments">
+            <span>{{ payment.method }}</span>
+            <strong>${{ payment.total | number:'1.2-2' }}</strong>
+          </div>
+          <div class="empty-state" *ngIf="dashboard.today.payments.length === 0">Sin ventas registradas.</div>
+        </div>
+      </article>
+
+      <article class="panel">
+        <div class="panel-title">
+          <div>
+            <span>Productos</span>
+            <h2>Mas vendidos</h2>
+          </div>
+          <ion-icon name="cube-outline"></ion-icon>
+        </div>
+
+        <div class="rank-list">
+          <div class="rank-row" *ngFor="let product of dashboard.today.topProducts; let i = index">
+            <b>{{ i + 1 }}</b>
+            <span>
+              <strong>{{ product.name }}</strong>
+              <small>{{ product.quantity | number:'1.0-3' }} vendidos</small>
+            </span>
+            <em>${{ product.total | number:'1.2-2' }}</em>
+          </div>
+          <div class="empty-state" *ngIf="dashboard.today.topProducts.length === 0">Sin productos vendidos.</div>
+        </div>
+      </article>
+
+      <article class="panel">
+        <div class="panel-title">
+          <div>
+            <span>Inventario</span>
+            <h2>Alertas</h2>
+          </div>
+          <button
+            type="button"
+            class="panel-action"
+            (click)="openLowStockOrderReport()"
+            [disabled]="loadingOrderReport || dashboard.inventory.lowStockCount === 0"
+          >
+            <ion-icon name="receipt-outline"></ion-icon>
+            {{ loadingOrderReport ? 'Generando...' : 'Generar pedido' }}
+          </button>
+        </div>
+
+        <div class="stock-list">
+          <div class="stock-row" *ngFor="let product of dashboard.inventory.lowStock">
+            <span>
+              <strong>{{ product.name }}</strong>
+              <small>{{ product.sku }} - min {{ product.minStock | number:'1.0-3' }}</small>
+            </span>
+            <b>{{ product.stock | number:'1.0-3' }}</b>
+          </div>
+          <div class="empty-state" *ngIf="dashboard.inventory.lowStock.length === 0">Inventario sin alertas.</div>
+        </div>
+      </article>
+
+      <article class="panel history-panel">
+        <div class="history-heading">
+          <div class="panel-title">
+            <div>
+              <span>Histórico</span>
+              <h2>Estadísticas de ventas</h2>
+            </div>
+            <ion-icon name="stats-chart-outline"></ion-icon>
+          </div>
+
+          <form class="history-controls" (ngSubmit)="loadSalesStatistics()">
+            <div class="history-presets" aria-label="Rangos rápidos">
+              <button type="button" [class.active]="activeHistoryPreset === 7" (click)="applyHistoryPreset(7)">7 días</button>
+              <button type="button" [class.active]="activeHistoryPreset === 30" (click)="applyHistoryPreset(30)">30 días</button>
+              <button type="button" [class.active]="activeHistoryPreset === 90" (click)="applyHistoryPreset(90)">90 días</button>
+            </div>
+
+            <label>
+              <span>Desde</span>
+              <input
+                type="date"
+                name="statisticsFrom"
+                [(ngModel)]="selectedFrom"
+                [max]="selectedTo || historyMaxDate"
+                (change)="markHistoryRangeCustom()"
+                required
+              >
+            </label>
+
+            <label>
+              <span>Hasta</span>
+              <input
+                type="date"
+                name="statisticsTo"
+                [(ngModel)]="selectedTo"
+                [min]="selectedFrom"
+                [max]="historyMaxDate"
+                (change)="markHistoryRangeCustom()"
+                required
+              >
+            </label>
+
+            <button type="submit" class="history-apply" [disabled]="loadingStatistics">
+              <ion-icon name="refresh-outline"></ion-icon>
+              {{ loadingStatistics ? 'Consultando...' : 'Aplicar' }}
+            </button>
+          </form>
+        </div>
+
+        <div class="feedback error history-error" *ngIf="statisticsError">
+          <ion-icon name="alert-circle-outline"></ion-icon>
+          {{ statisticsError }}
+        </div>
+
+        <div class="history-loading" *ngIf="loadingStatistics" role="status" aria-live="polite">
+          <span class="loading-pulse"></span>
+          Consultando ventas del periodo...
+        </div>
+
+        <ng-container *ngIf="salesStatistics as statistics">
+          <div class="history-range-meta">
+            <span>{{ statistics.range.from }} — {{ statistics.range.to }}</span>
+            <small>{{ statistics.range.days }} días · {{ statistics.totalSales }} ventas encontradas · {{ statistics.range.timezone }}</small>
+          </div>
+
+          <section class="history-kpis" aria-label="Resumen del periodo">
+            <div>
+              <span>Ventas netas</span>
+              <strong>${{ statistics.summary.netSales | number:'1.2-2' }}</strong>
+            </div>
+            <div>
+              <span>Operaciones</span>
+              <strong>{{ statistics.summary.salesCount }}</strong>
+            </div>
+            <div>
+              <span>Ticket promedio</span>
+              <strong>${{ statistics.summary.averageTicket | number:'1.2-2' }}</strong>
+            </div>
+            <div>
+              <span>Artículos vendidos</span>
+              <strong>{{ statistics.summary.itemsSold | number:'1.0-3' }}</strong>
+            </div>
+          </section>
+
+          <div class="history-charts">
+            <section class="chart-card trend-card">
+              <div class="chart-title">
+                <div>
+                  <span>Tendencia</span>
+                  <h3>Ventas netas por día</h3>
+                </div>
+                <strong>${{ statistics.summary.netSales | number:'1.2-2' }}</strong>
+              </div>
+
+              <div class="trend-chart" *ngIf="statistics.summary.salesCount > 0; else emptyTrend">
+                <svg
+                  viewBox="0 0 760 240"
+                  preserveAspectRatio="xMidYMid meet"
+                  role="img"
+                  aria-labelledby="sales-trend-title sales-trend-description"
+                >
+                  <title id="sales-trend-title">Tendencia de ventas netas por día</title>
+                  <desc id="sales-trend-description">
+                    Ventas del {{ statistics.range.from }} al {{ statistics.range.to }}. Cada punto representa las ventas netas de un día.
+                  </desc>
+                  <line class="chart-grid-line" x1="58" y1="18" x2="742" y2="18"></line>
+                  <line class="chart-grid-line" x1="58" y1="110" x2="742" y2="110"></line>
+                  <line class="chart-grid-line chart-baseline" x1="58" y1="202" x2="742" y2="202"></line>
+                  <text class="chart-axis-label" x="50" y="22" text-anchor="end">${{ trendAxisMax | number:'1.0-0' }}</text>
+                  <text class="chart-axis-label" x="50" y="114" text-anchor="end">${{ (trendAxisMax / 2) | number:'1.0-0' }}</text>
+                  <text class="chart-axis-label" x="50" y="206" text-anchor="end">$0</text>
+                  <polyline class="trend-line" [attr.points]="trendPolyline"></polyline>
+                  <g *ngFor="let point of trendChartPoints; trackBy: trackTrendPoint">
+                    <circle
+                      class="trend-dot"
+                      [attr.cx]="point.x"
+                      [attr.cy]="point.y"
+                      r="4.5"
+                      tabindex="0"
+                      role="img"
+                      [attr.aria-label]="point.ariaLabel"
+                    >
+                      <title>{{ point.ariaLabel }}</title>
+                    </circle>
+                    <text
+                      *ngIf="point.showLabel"
+                      class="chart-axis-label chart-date-label"
+                      [attr.x]="point.x"
+                      y="226"
+                      text-anchor="middle"
+                    >{{ point.label }}</text>
+                  </g>
+                </svg>
+              </div>
+              <ng-template #emptyTrend>
+                <div class="empty-state">No hay ventas para graficar en este periodo.</div>
+              </ng-template>
+            </section>
+
+            <section class="chart-card payment-chart-card">
+              <div class="chart-title">
+                <div>
+                  <span>Composición</span>
+                  <h3>Formas de pago</h3>
+                </div>
+              </div>
+
+              <div class="payment-bars" *ngIf="statistics.summary.payments.length; else emptyPayments">
+                <div class="payment-bar" *ngFor="let payment of statistics.summary.payments">
+                  <div class="payment-bar-label">
+                    <strong>{{ payment.method }}</strong>
+                    <span>${{ payment.total | number:'1.2-2' }}</span>
+                  </div>
+                  <div
+                    class="payment-track"
+                    role="img"
+                    [attr.aria-label]="payment.method + ': ' + payment.count + ' operaciones, $' + (payment.total | number:'1.2-2')"
+                  >
+                    <span [style.width.%]="paymentBarWidth(payment.total)"></span>
+                  </div>
+                  <small>{{ payment.count }} {{ payment.count === 1 ? 'operación' : 'operaciones' }}</small>
+                </div>
+              </div>
+              <ng-template #emptyPayments>
+                <div class="empty-state">Sin formas de pago en el periodo.</div>
+              </ng-template>
+            </section>
+          </div>
+
+          <section class="sales-history">
+            <div class="chart-title">
+              <div>
+                <span>Detalle</span>
+                <h3>Ventas históricas</h3>
+              </div>
+              <small>{{ statistics.sales.length }} filas mostradas</small>
+            </div>
+
+            <div class="history-table-wrap" *ngIf="statistics.sales.length; else emptyHistory">
+              <table>
+                <caption class="sr-only">Ventas realizadas en el rango seleccionado</caption>
+                <thead>
+                  <tr>
+                    <th>Fecha</th>
+                    <th>Folio</th>
+                    <th>Cajero</th>
+                    <th>Pago</th>
+                    <th>Artículos</th>
+                    <th>Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr *ngFor="let sale of statistics.sales; trackBy: trackSale">
+                    <td>{{ sale.createdAt | date:'short' }}</td>
+                    <td><strong>{{ sale.folio }}</strong></td>
+                    <td>{{ sale.cashier.name }}</td>
+                    <td><span class="payment-chip">{{ sale.payment.method }}</span></td>
+                    <td>{{ saleItemsCount(sale) | number:'1.0-3' }}</td>
+                    <td><strong>${{ sale.total | number:'1.2-2' }}</strong></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <ng-template #emptyHistory>
+              <div class="empty-state">No se encontraron ventas en las fechas seleccionadas.</div>
+            </ng-template>
+
+            <div class="truncated-notice" *ngIf="statistics.truncated" role="status">
+              <ion-icon name="alert-circle-outline"></ion-icon>
+              La tabla está limitada a {{ statistics.sales.length }} de {{ statistics.totalSales }} ventas. Los KPIs y las gráficas consideran todo el periodo.
+            </div>
+          </section>
+        </ng-container>
+      </article>
+
+      <article class="panel cash-panel">
+        <div class="panel-title">
+          <div>
+            <span>Cortes</span>
+            <h2>Cierre del dia</h2>
+          </div>
+          <button type="button" class="panel-action" (click)="printDailyReport()" [disabled]="loadingPrintReport">
+            <ion-icon name="print-outline"></ion-icon>
+            Diario
+          </button>
+        </div>
+
+        <div class="summary-strip">
+          <div>
+            <span>Esperado</span>
+            <strong>${{ (dailyReport?.totals?.expectedCash || 0) | number:'1.2-2' }}</strong>
+          </div>
+          <div>
+            <span>Contado</span>
+            <strong>${{ (dailyReport?.totals?.declaredCash || 0) | number:'1.2-2' }}</strong>
+          </div>
+          <div>
+            <span>Faltante</span>
+            <strong class="danger">${{ (dailyReport?.totals?.shortage || 0) | number:'1.2-2' }}</strong>
+          </div>
+        </div>
+
+        <div class="closure-list" *ngIf="dailyReport">
+          <div class="closure-row" *ngFor="let closure of dailyReport.closures; trackBy: trackClosure">
+            <span>
+              <strong>{{ closure.cashier.name }}</strong>
+              <small>{{ closure.closedAt | date:'short' }}</small>
+            </span>
+            <b [class.danger]="closure.shortage > 0" [class.good]="closure.surplus > 0">
+              {{ closure.difference >= 0 ? '+' : '' }}${{ closure.difference | number:'1.2-2' }}
+            </b>
+            <button type="button" class="row-action" (click)="printClosureReport(closure.id)" [disabled]="loadingPrintReport">
+              <ion-icon name="receipt-outline"></ion-icon>
+            </button>
+          </div>
+          <div class="empty-state" *ngIf="dailyReport.closures.length === 0">Sin cortes cerrados.</div>
+        </div>
+
+        <div class="pending-list" *ngIf="dailyReport?.pendingUsers?.length">
+          <span>Pendientes</span>
+          <strong *ngFor="let user of dailyReport?.pendingUsers; trackBy: trackUser">{{ user.name }}</strong>
+        </div>
+      </article>
+
+      <article class="panel people-panel">
+        <div class="panel-title">
+          <div>
+            <span>Personal</span>
+            <h2>{{ users.length }} usuarios</h2>
+          </div>
+          <ion-icon name="people-outline"></ion-icon>
+        </div>
+
+        <form class="user-form" (ngSubmit)="createUser()">
+          <input name="name" placeholder="Nombre" [(ngModel)]="userForm.name">
+          <input name="username" placeholder="Usuario" [(ngModel)]="userForm.username">
+          <input name="password" type="password" placeholder="Contrasena" [(ngModel)]="userForm.password">
+          <select name="role" [(ngModel)]="userForm.role">
+            <option *ngFor="let role of roleOptions" [value]="role">{{ roleLabel(role) }}</option>
+          </select>
+          <ion-button type="submit" [disabled]="savingUser">
+            <ion-icon name="person-add-outline" slot="start"></ion-icon>
+            {{ savingUser ? 'Guardando...' : 'Agregar' }}
+          </ion-button>
+        </form>
+
+        <div class="user-list">
+          <div class="user-row" *ngFor="let user of users; trackBy: trackUser" [class.inactive]="!user.active">
+            <span>
+              <strong>{{ user.name }}</strong>
+              <small>{{ user.username }} - {{ roleLabel(user.role) }}</small>
+            </span>
+            <button type="button" (click)="toggleUser(user)" [disabled]="user.id === currentUserId">
+              {{ user.active ? 'Activo' : 'Inactivo' }}
+            </button>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <section class="loading-state" *ngIf="loadingDashboard && !dashboard">Cargando dashboard...</section>
+  </main>
+
+  <section class="report-overlay" *ngIf="dailyPrintReport || closurePrintReport || lowStockOrderReport">
+    <div class="report-toolbar screen-only">
+      <div>
+        <span>Reporte listo</span>
+        <strong>{{ lowStockOrderReport ? 'Pedido a proveedores' : (dailyPrintReport ? 'Corte diario' : 'Corte de usuario') }}</strong>
+      </div>
+      <div>
+        <button type="button" (click)="printDailyReport()" *ngIf="dailyPrintReport">
+          <ion-icon name="refresh-outline"></ion-icon>
+          Actualizar
+        </button>
+        <button type="button" (click)="closurePrintReport && printClosureReport(closurePrintReport.closure.id)" *ngIf="closurePrintReport">
+          <ion-icon name="refresh-outline"></ion-icon>
+          Actualizar
+        </button>
+        <button type="button" (click)="openLowStockOrderReport()" *ngIf="lowStockOrderReport" [disabled]="loadingOrderReport">
+          <ion-icon name="refresh-outline"></ion-icon>
+          {{ loadingOrderReport ? 'Actualizando...' : 'Actualizar' }}
+        </button>
+        <button type="button" (click)="printLowStockOrderReport()" *ngIf="lowStockOrderReport">
+          <ion-icon name="print-outline"></ion-icon>
+          Imprimir
+        </button>
+        <button type="button" (click)="closePrintReport()">Cerrar</button>
+      </div>
+    </div>
+
+    <article class="print-report" *ngIf="dailyPrintReport">
+      <header>
+        <h1>{{ dailyPrintReport.store.name }}</h1>
+        <p>{{ dailyPrintReport.store.address }}</p>
+        <p *ngIf="dailyPrintReport.store.phone">{{ dailyPrintReport.store.phone }}</p>
+        <h2>Reporte diario de cortes</h2>
+        <p>{{ dailyPrintReport.businessDate }} · Generado {{ dailyPrintReport.generatedAt | date:'short' }}</p>
+      </header>
+
+      <section class="report-summary">
+        <div>
+          <span>Ventas</span>
+          <strong>${{ dailyPrintReport.report.sales.netSales | number:'1.2-2' }}</strong>
+        </div>
+        <div>
+          <span>Efectivo esperado</span>
+          <strong>${{ dailyPrintReport.report.totals.expectedCash | number:'1.2-2' }}</strong>
+        </div>
+        <div>
+          <span>Contado</span>
+          <strong>${{ dailyPrintReport.report.totals.declaredCash | number:'1.2-2' }}</strong>
+        </div>
+        <div>
+          <span>Faltante</span>
+          <strong>${{ dailyPrintReport.report.totals.shortage | number:'1.2-2' }}</strong>
+        </div>
+      </section>
+
+      <section class="report-section">
+        <h3>Resumen por forma de pago</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Metodo</th>
+              <th>Operaciones</th>
+              <th>Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let payment of dailyPrintReport.payments">
+              <td>{{ payment.method }}</td>
+              <td>{{ payment.count }}</td>
+              <td>${{ payment.total | number:'1.2-2' }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="report-section">
+        <h3>Productos vendidos</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Producto</th>
+              <th>SKU</th>
+              <th>Cantidad</th>
+              <th>Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let product of dailyPrintReport.products">
+              <td>{{ product.name }}</td>
+              <td>{{ product.sku }}</td>
+              <td>{{ product.quantity | number:'1.0-3' }}</td>
+              <td>${{ product.total | number:'1.2-2' }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="report-section user-report" *ngFor="let userReport of dailyPrintReport.closureReports">
+        <h3>{{ userReport.closure.cashier.name }}</h3>
+        <div class="report-mini-summary">
+          <span>Esperado ${{ userReport.closure.expectedCash | number:'1.2-2' }}</span>
+          <span>Contado ${{ userReport.closure.declaredCash | number:'1.2-2' }}</span>
+          <span>Diferencia {{ userReport.closure.difference >= 0 ? '+' : '' }}${{ userReport.closure.difference | number:'1.2-2' }}</span>
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>Folio</th>
+              <th>Hora</th>
+              <th>Pago</th>
+              <th>Productos</th>
+              <th>Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let sale of userReport.sales">
+              <td>{{ sale.folio }}</td>
+              <td>{{ sale.createdAt | date:'shortTime' }}</td>
+              <td>{{ sale.payment.method }}</td>
+              <td>
+                <span class="line-items" *ngFor="let item of sale.items">
+                  {{ item.quantity | number:'1.0-3' }} {{ item.unit }} {{ item.name }} (${{ item.total | number:'1.2-2' }})
+                </span>
+              </td>
+              <td>${{ sale.total | number:'1.2-2' }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="report-section" *ngIf="dailyPrintReport.report.pendingUsers.length">
+        <h3>Cortes pendientes</h3>
+        <p>{{ dailyPrintReport.report.pendingUsers.length }} usuario(s) sin cierre registrado.</p>
+      </section>
+    </article>
+
+    <article class="print-report" *ngIf="closurePrintReport">
+      <header>
+        <h1>{{ closurePrintReport.store.name }}</h1>
+        <p>{{ closurePrintReport.store.address }}</p>
+        <p *ngIf="closurePrintReport.store.phone">{{ closurePrintReport.store.phone }}</p>
+        <h2>Corte de caja</h2>
+        <p>{{ closurePrintReport.businessDate }} · {{ closurePrintReport.closure.cashier.name }}</p>
+      </header>
+
+      <section class="report-summary">
+        <div>
+          <span>Ventas</span>
+          <strong>${{ closurePrintReport.closure.sales.netSales | number:'1.2-2' }}</strong>
+        </div>
+        <div>
+          <span>Efectivo esperado</span>
+          <strong>${{ closurePrintReport.closure.expectedCash | number:'1.2-2' }}</strong>
+        </div>
+        <div>
+          <span>Contado</span>
+          <strong>${{ closurePrintReport.closure.declaredCash | number:'1.2-2' }}</strong>
+        </div>
+        <div>
+          <span>Diferencia</span>
+          <strong>{{ closurePrintReport.closure.difference >= 0 ? '+' : '' }}${{ closurePrintReport.closure.difference | number:'1.2-2' }}</strong>
+        </div>
+      </section>
+
+      <section class="report-section">
+        <h3>Ventas del usuario</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Folio</th>
+              <th>Hora</th>
+              <th>Pago</th>
+              <th>Productos</th>
+              <th>Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let sale of closurePrintReport.sales; trackBy: trackSale">
+              <td>{{ sale.folio }}</td>
+              <td>{{ sale.createdAt | date:'shortTime' }}</td>
+              <td>{{ sale.payment.method }}</td>
+              <td>
+                <span class="line-items" *ngFor="let item of sale.items">
+                  {{ item.quantity | number:'1.0-3' }} {{ item.unit }} {{ item.name }} (${{ item.total | number:'1.2-2' }})
+                </span>
+              </td>
+              <td>${{ sale.total | number:'1.2-2' }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="report-section">
+        <h3>Productos vendidos</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Producto</th>
+              <th>Cantidad</th>
+              <th>Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let product of closurePrintReport.products">
+              <td>{{ product.name }}</td>
+              <td>{{ product.quantity | number:'1.0-3' }}</td>
+              <td>${{ product.total | number:'1.2-2' }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+    </article>
+
+    <article class="print-report supplier-print-report" *ngIf="lowStockOrderReport">
+      <header>
+        <h1>{{ lowStockOrderReport.store.name }}</h1>
+        <p>{{ lowStockOrderReport.store.address }}</p>
+        <p *ngIf="lowStockOrderReport.store.phone">{{ lowStockOrderReport.store.phone }}</p>
+        <h2>Reporte de pedido por bajo stock</h2>
+        <p>Generado {{ lowStockOrderReport.generatedAt | date:'short' }}</p>
+      </header>
+
+      <section class="report-summary">
+        <div>
+          <span>Productos por pedir</span>
+          <strong>{{ lowStockOrderReport.lowStockCount }}</strong>
+        </div>
+        <div>
+          <span>Proveedores</span>
+          <strong>{{ lowStockOrderReport.supplierCount }}</strong>
+        </div>
+        <div>
+          <span>Sin proveedor</span>
+          <strong>{{ lowStockOrderReport.unassignedCount }}</strong>
+        </div>
+        <div>
+          <span>Total estimado</span>
+          <strong>${{ lowStockOrderReport.estimatedTotal | number:'1.2-2' }}</strong>
+        </div>
+      </section>
+
+      <section class="report-section supplier-order" *ngFor="let order of lowStockOrderReport.suppliers; trackBy: trackSupplierOrder">
+        <div class="supplier-order-heading">
+          <div>
+            <h3>{{ order.supplier.name }}</h3>
+            <p *ngIf="order.supplier.contactName">Atención: {{ order.supplier.contactName }}</p>
+            <p *ngIf="order.supplier.email || order.supplier.phone">
+              <span *ngIf="order.supplier.email">{{ order.supplier.email }}</span>
+              <span *ngIf="order.supplier.email && order.supplier.phone"> · </span>
+              <span *ngIf="order.supplier.phone">{{ order.supplier.phone }}</span>
+            </p>
+            <p *ngIf="order.supplier.address">{{ order.supplier.address }}</p>
+          </div>
+          <strong>Subtotal ${{ order.estimatedTotal | number:'1.2-2' }}</strong>
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>SKU</th>
+              <th>Producto</th>
+              <th>Existencia</th>
+              <th>Mínimo</th>
+              <th>Objetivo</th>
+              <th>A pedir</th>
+              <th>Costo unit.</th>
+              <th>Estimado</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let item of order.items; trackBy: trackOrderItem">
+              <td>
+                {{ item.sku }}
+                <small class="supplier-sku" *ngIf="item.supplierSku">Prov. {{ item.supplierSku }}</small>
+              </td>
+              <td>{{ item.name }}</td>
+              <td>{{ item.currentStock | number:'1.0-3' }} {{ item.unit }}</td>
+              <td>{{ item.minStock | number:'1.0-3' }}</td>
+              <td>{{ item.targetStock | number:'1.0-3' }}</td>
+              <td><strong>{{ item.suggestedQuantity | number:'1.0-3' }} {{ item.unit }}</strong></td>
+              <td>${{ item.unitCost | number:'1.2-2' }}</td>
+              <td><strong>${{ item.estimatedTotal | number:'1.2-2' }}</strong></td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="report-section" *ngIf="lowStockOrderReport.suppliers.length === 0">
+        <p>No hay productos por debajo de su stock mínimo.</p>
+      </section>
+    </article>
+  </section>
+</ion-content>

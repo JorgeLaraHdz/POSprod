@@ -1,0 +1,613 @@
+<ion-content class="pos-page">
+  <header class="pos-header screen-only">
+    <div class="brand-area">
+      <div class="brand-icon">
+        <ion-icon name="storefront-outline"></ion-icon>
+      </div>
+      <div>
+        <h1>Kodevia POS</h1>
+        <p>Venta rápida · Caja conectada a API Flask</p>
+      </div>
+    </div>
+
+    <nav class="top-nav" aria-label="Navegación principal">
+      <a routerLink="/home" *ngIf="esAdmin">
+        <ion-icon name="stats-chart-outline"></ion-icon>
+        Dashboard
+      </a>
+      <a routerLink="/pos" class="active">
+        <ion-icon name="wallet-outline"></ion-icon>
+        Caja
+      </a>
+      <a routerLink="/productos">
+        <ion-icon name="pricetag-outline"></ion-icon>
+        Productos
+      </a>
+      <button type="button" (click)="logout()">
+        <ion-icon name="log-out-outline"></ion-icon>
+        Salir
+      </button>
+    </nav>
+
+    <div class="status-area">
+      <div class="status-pill success">
+        <ion-icon name="cash-outline"></ion-icon>
+        <div>
+          <span>Caja</span>
+          <strong>Abierta</strong>
+        </div>
+      </div>
+
+      <div class="status-pill">
+        <ion-icon name="person-circle-outline"></ion-icon>
+        <div>
+          <span>Cajero</span>
+          <strong>{{ cajero }}</strong>
+        </div>
+      </div>
+
+      <button type="button" class="status-pill action" (click)="cargarProductos()">
+        <ion-icon name="refresh-outline"></ion-icon>
+        <div>
+          <span>Catálogo</span>
+          <strong>{{ cargandoProductos ? 'Cargando' : productos.length + ' activos' }}</strong>
+        </div>
+      </button>
+
+      <button type="button" class="status-pill action" (click)="abrirCorteCaja()">
+        <ion-icon name="calculator-outline"></ion-icon>
+        <div>
+          <span>Corte</span>
+          <strong>Cerrar caja</strong>
+        </div>
+      </button>
+    </div>
+  </header>
+
+  <main class="pos-layout screen-only">
+    <section class="sale-panel">
+      <section class="scanner-card">
+        <div class="scanner-label">
+          <ion-icon name="barcode-outline"></ion-icon>
+          <div>
+            <span>Captura principal</span>
+            <strong>Escanea, escribe SKU o código de barras</strong>
+          </div>
+        </div>
+
+        <div class="scanner-input-wrapper">
+          <ion-input
+            #barcodeInput
+            class="scanner-input"
+            placeholder="7501055300075 / PAN001 / MANZANA"
+            [(ngModel)]="codigoCapturado"
+            autocomplete="off"
+            autocorrect="off"
+            spellcheck="false"
+            inputmode="text"
+            (keyup.enter)="procesarCodigo()">
+          </ion-input>
+
+          <ion-button class="process-btn" (click)="procesarCodigo()">
+            <ion-icon name="return-down-forward-outline" slot="start"></ion-icon>
+            Enter
+          </ion-button>
+        </div>
+
+        <div class="scanner-actions">
+          <button type="button" (click)="abrirBusquedaManual()">
+            <strong>F2</strong>
+            Buscar
+          </button>
+          <button type="button" (click)="cambiarCantidadUltimoItem()">
+            <strong>F4</strong>
+            Cantidad
+          </button>
+          <button type="button" [class.active]="modoPesoActivo" (click)="activarModoPeso()">
+            <strong>F6</strong>
+            Báscula
+          </button>
+          <button type="button" (click)="eliminarUltimoItem()">
+            <strong>F8</strong>
+            Quitar
+          </button>
+          <button type="button" (click)="abrirDescuento()">
+            <strong>F10</strong>
+            Descuento
+          </button>
+          <button type="button" class="primary-shortcut" (click)="abrirCobro()">
+            <strong>F12</strong>
+            Cobrar
+          </button>
+        </div>
+      </section>
+
+      <section class="operation-message" *ngIf="mensaje" [ngClass]="mensajeTipo">
+        <ion-icon [name]="mensajeTipo === 'error' ? 'alert-circle-outline' : 'information-circle-outline'"></ion-icon>
+        <span>{{ mensaje }}</span>
+      </section>
+
+      <section class="manual-search-panel" *ngIf="busquedaManualActiva">
+        <div class="panel-title">
+          <div>
+            <h2>Búsqueda manual</h2>
+            <p>Selecciona un producto sin perder el flujo de caja.</p>
+          </div>
+          <button type="button" class="icon-button" (click)="cerrarBusquedaManual()">
+            <ion-icon name="close-outline"></ion-icon>
+          </button>
+        </div>
+
+        <label class="manual-search-box">
+          <ion-icon name="search-outline"></ion-icon>
+          <input
+            type="search"
+            placeholder="Nombre, SKU, código o categoría"
+            [(ngModel)]="consultaProducto"
+            (input)="filtrarProductos()">
+        </label>
+
+        <div class="manual-results">
+          <button
+            type="button"
+            class="manual-product"
+            *ngFor="let producto of productosFiltrados; trackBy: trackProduct"
+            (click)="seleccionarProductoManual(producto)">
+            <span>
+              <strong>{{ producto.name }}</strong>
+              <small>{{ producto.sku }} · {{ producto.category }} · {{ producto.unit }}</small>
+            </span>
+            <b>${{ producto.price | number:'1.2-2' }}</b>
+          </button>
+        </div>
+      </section>
+
+      <section class="sale-table-card">
+        <div class="table-header">
+          <div>
+            <h2>Venta actual</h2>
+            <p>Folio temporal: {{ folioTemporal }}</p>
+          </div>
+
+          <ion-button fill="clear" color="danger" (click)="limpiarVenta()">
+            <ion-icon name="trash-outline" slot="start"></ion-icon>
+            Limpiar
+          </ion-button>
+        </div>
+
+        <div class="sale-table">
+          <div class="sale-row sale-row-head">
+            <span>Código</span>
+            <span>Producto</span>
+            <span>Cant.</span>
+            <span>Unidad</span>
+            <span>Precio</span>
+            <span>Importe</span>
+            <span></span>
+          </div>
+
+          <div class="empty-sale" *ngIf="itemsVenta.length === 0">
+            <ion-icon name="barcode-outline"></ion-icon>
+            <h3>Escanea un producto para comenzar</h3>
+            <p>El foco regresa al campo principal para trabajar con scanner físico y atajos de teclado.</p>
+          </div>
+
+          <div
+            class="sale-row"
+            *ngFor="let item of itemsVenta; let i = index; trackBy: trackItem"
+            [class.selected]="i === itemSeleccionadoIndex"
+            (click)="seleccionarItem(i)">
+            <span class="code-cell">{{ item.sku || item.barcode }}</span>
+
+            <span class="product-cell">
+              <strong>{{ item.name }}</strong>
+              <small *ngIf="item.stock !== null">Stock: {{ item.stock | number:'1.0-3' }}</small>
+              <small *ngIf="item.stock === null">Sin control de stock</small>
+            </span>
+
+            <span class="qty-cell">
+              <button type="button" (click)="reducirItem(i); $event.stopPropagation()">-</button>
+              <ion-input
+                class="qty-input"
+                type="number"
+                [(ngModel)]="item.quantity"
+                (ionBlur)="recalcularItem(item)">
+              </ion-input>
+              <button type="button" (click)="incrementarItem(i); $event.stopPropagation()">+</button>
+            </span>
+
+            <span>{{ item.unit }}</span>
+            <span>${{ item.unitPrice | number:'1.2-2' }}</span>
+            <span class="amount-cell">${{ item.total | number:'1.2-2' }}</span>
+
+            <span class="actions-cell">
+              <button type="button" class="icon-button danger" (click)="eliminarItem(i); $event.stopPropagation()">
+                <ion-icon name="close-outline"></ion-icon>
+              </button>
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <section class="quick-products-card">
+        <div class="quick-header">
+          <div>
+            <h2>Accesos rápidos</h2>
+            <p>Productos frecuentes, servicios y artículos pesables.</p>
+          </div>
+          <a routerLink="/productos">
+            <ion-icon name="add-circle-outline"></ion-icon>
+            Administrar
+          </a>
+        </div>
+
+        <div class="quick-grid">
+          <button
+            type="button"
+            class="quick-product"
+            *ngFor="let producto of productosRapidos; trackBy: trackProduct"
+            (click)="agregarProductoRapido(producto)">
+            <ion-icon [name]="producto.type === 'PESABLE' ? 'scale-outline' : producto.type === 'SERVICIO' ? 'construct-outline' : 'cube-outline'"></ion-icon>
+            <span>{{ producto.name }}</span>
+            <strong>${{ producto.price | number:'1.2-2' }}</strong>
+          </button>
+        </div>
+      </section>
+    </section>
+
+    <aside class="checkout-panel">
+      <section class="total-card">
+        <span>Total a pagar</span>
+        <strong>${{ total | number:'1.2-2' }}</strong>
+      </section>
+
+      <section class="summary-card">
+        <div class="summary-row">
+          <span>Artículos</span>
+          <strong>{{ totalArticulos | number:'1.0-3' }}</strong>
+        </div>
+        <div class="summary-row">
+          <span>Subtotal</span>
+          <strong>${{ subtotal | number:'1.2-2' }}</strong>
+        </div>
+        <div class="summary-row">
+          <span>Descuento</span>
+          <strong>${{ descuento | number:'1.2-2' }}</strong>
+        </div>
+        <div class="summary-row">
+          <span>Impuesto</span>
+          <strong>${{ impuesto | number:'1.2-2' }}</strong>
+        </div>
+        <div class="summary-row alert" *ngIf="productosBajoStock > 0">
+          <span>Bajo stock</span>
+          <strong>{{ productosBajoStock }}</strong>
+        </div>
+      </section>
+
+      <section class="scale-card" [class.active]="modoPesoActivo">
+        <div class="scale-header">
+          <ion-icon name="scale-outline"></ion-icon>
+          <div>
+            <span>Báscula</span>
+            <strong>{{ productoPesablePendiente?.name || (modoPesoActivo ? 'Lista para lectura' : 'En espera') }}</strong>
+          </div>
+        </div>
+
+        <div class="scale-body" *ngIf="modoPesoActivo">
+          <label>
+            Tara kg
+            <input type="number" step="0.001" min="0" [(ngModel)]="taraCapturada">
+          </label>
+
+          <label>
+            Peso neto kg
+            <input type="number" step="0.001" min="0" [(ngModel)]="pesoCapturado">
+          </label>
+
+          <div class="scale-reading" *ngIf="lecturaBascula">
+            <span>{{ lecturaBascula.source }} · {{ lecturaBascula.stable ? 'estable' : 'inestable' }}</span>
+            <strong>{{ lecturaBascula.netWeight | number:'1.3-3' }} kg</strong>
+          </div>
+
+          <div class="scale-actions">
+            <button type="button" (click)="leerBascula()" [disabled]="leyendoBascula">
+              {{ leyendoBascula ? 'Leyendo...' : 'Leer báscula' }}
+            </button>
+            <button type="button" class="primary" (click)="confirmarPeso()">
+              Aplicar
+            </button>
+            <button type="button" class="ghost" (click)="cancelarPeso()">
+              Cancelar
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="checkout-actions">
+        <ion-button expand="block" class="charge-btn" [disabled]="!puedeCobrar" (click)="abrirCobro()">
+          <ion-icon name="checkmark-circle-outline" slot="start"></ion-icon>
+          Cobrar venta
+        </ion-button>
+
+        <button type="button" class="print-preview-btn" [disabled]="!ultimoTicket" (click)="imprimirTicket()">
+          <ion-icon name="print-outline"></ion-icon>
+          Reimprimir último ticket
+        </button>
+      </section>
+    </aside>
+  </main>
+
+  <section class="payment-overlay screen-only" *ngIf="checkoutActivo">
+    <div class="payment-dialog">
+      <div class="dialog-header">
+        <div>
+          <span>Pago</span>
+          <h2>Finalizar venta</h2>
+        </div>
+        <button type="button" class="icon-button" (click)="cerrarCobro()">
+          <ion-icon name="close-outline"></ion-icon>
+        </button>
+      </div>
+
+      <div class="payment-layout">
+        <section class="payment-methods">
+          <h3>Método de pago</h3>
+          <div class="payment-options">
+            <button type="button" [class.active]="metodoPago === 'EFECTIVO'" (click)="metodoPago = 'EFECTIVO'">
+              <ion-icon name="cash-outline"></ion-icon>
+              Efectivo
+            </button>
+            <button type="button" [class.active]="metodoPago === 'TARJETA'" (click)="metodoPago = 'TARJETA'">
+              <ion-icon name="card-outline"></ion-icon>
+              Tarjeta
+            </button>
+            <button type="button" [class.active]="metodoPago === 'TRANSFERENCIA'" (click)="metodoPago = 'TRANSFERENCIA'">
+              <ion-icon name="swap-horizontal-outline"></ion-icon>
+              Transferencia
+            </button>
+          </div>
+
+          <div class="payment-fields">
+            <label>
+              Monto recibido
+              <input type="number" step="0.01" min="0" [(ngModel)]="montoRecibido" [disabled]="metodoPago !== 'EFECTIVO'">
+            </label>
+            <label>
+              Referencia
+              <input type="text" [(ngModel)]="referenciaPago" placeholder="Últimos 4 dígitos, transferencia, nota">
+            </label>
+            <label>
+              Descuento
+              <input type="number" step="0.01" min="0" [(ngModel)]="descuento">
+            </label>
+            <label>
+              Impuesto
+              <input type="number" step="0.01" min="0" [(ngModel)]="impuesto">
+            </label>
+            <label class="span-2">
+              Notas
+              <input type="text" [(ngModel)]="notasVenta" placeholder="Opcional">
+            </label>
+          </div>
+        </section>
+
+        <section class="payment-summary">
+          <div class="big-total">
+            <span>Total</span>
+            <strong>${{ total | number:'1.2-2' }}</strong>
+          </div>
+
+          <div class="summary-line">
+            <span>Subtotal</span>
+            <strong>${{ subtotal | number:'1.2-2' }}</strong>
+          </div>
+          <div class="summary-line">
+            <span>Descuento</span>
+            <strong>${{ descuento | number:'1.2-2' }}</strong>
+          </div>
+          <div class="summary-line">
+            <span>Impuesto</span>
+            <strong>${{ impuesto | number:'1.2-2' }}</strong>
+          </div>
+          <div class="change-box" *ngIf="metodoPago === 'EFECTIVO'">
+            <span>Cambio</span>
+            <strong>${{ cambio | number:'1.2-2' }}</strong>
+          </div>
+
+          <button type="button" class="finish-sale-btn" [disabled]="cobrando" (click)="confirmarCobro()">
+            <ion-icon name="receipt-outline"></ion-icon>
+            {{ cobrando ? 'Procesando...' : 'Confirmar venta' }}
+          </button>
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <section class="cash-close-overlay screen-only" *ngIf="corteActivo">
+    <div class="cash-close-dialog">
+      <div class="dialog-header">
+        <div>
+          <span>Corte de caja</span>
+          <h2>{{ cajero }}</h2>
+        </div>
+        <button type="button" class="icon-button" (click)="cerrarCorteCaja()">
+          <ion-icon name="close-outline"></ion-icon>
+        </button>
+      </div>
+
+      <div class="cash-close-layout">
+        <form class="cash-close-form" (ngSubmit)="confirmarCorteCaja()">
+          <label>
+            Fondo inicial
+            <input type="number" step="0.01" min="0" name="startingCash" [(ngModel)]="corteCaja.startingCash">
+          </label>
+          <label>
+            Retiros
+            <input type="number" step="0.01" min="0" name="withdrawals" [(ngModel)]="corteCaja.withdrawals">
+          </label>
+          <label>
+            Efectivo contado
+            <input type="number" step="0.01" min="0" name="declaredCash" [(ngModel)]="corteCaja.declaredCash">
+          </label>
+          <label>
+            Notas
+            <input type="text" name="notes" [(ngModel)]="corteCaja.notes" placeholder="Opcional">
+          </label>
+
+          <button type="submit" class="finish-sale-btn" [disabled]="corteGuardando">
+            <ion-icon name="calculator-outline"></ion-icon>
+            {{ corteGuardando ? 'Guardando...' : 'Guardar corte' }}
+          </button>
+        </form>
+
+        <section class="cash-close-result" *ngIf="ultimoCorte">
+          <div>
+            <span>Ventas</span>
+            <strong>{{ ultimoCorte.sales.salesCount }}</strong>
+          </div>
+          <div>
+            <span>Efectivo ventas</span>
+            <strong>${{ ultimoCorte.sales.cashSales | number:'1.2-2' }}</strong>
+          </div>
+          <div>
+            <span>Esperado</span>
+            <strong>${{ ultimoCorte.expectedCash | number:'1.2-2' }}</strong>
+          </div>
+          <div>
+            <span>Diferencia</span>
+            <strong [class.danger]="ultimoCorte.shortage > 0" [class.good]="ultimoCorte.surplus > 0">
+              {{ ultimoCorte.difference >= 0 ? '+' : '' }}${{ ultimoCorte.difference | number:'1.2-2' }}
+            </strong>
+          </div>
+
+          <button type="button" class="print-close-btn" (click)="imprimirCorteCaja()">
+            <ion-icon name="print-outline"></ion-icon>
+            Imprimir corte
+          </button>
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <section class="cash-report-print" *ngIf="cortePrintReport">
+    <article class="close-print-report">
+      <header>
+        <h2>{{ cortePrintReport.store.name }}</h2>
+        <p>{{ cortePrintReport.store.address }}</p>
+        <p *ngIf="cortePrintReport.store.phone">{{ cortePrintReport.store.phone }}</p>
+        <h3>Corte de caja</h3>
+        <p>{{ cortePrintReport.businessDate }} · {{ cortePrintReport.closure.cashier.name }}</p>
+      </header>
+
+      <section class="close-print-summary">
+        <div><span>Ventas</span><strong>${{ cortePrintReport.closure.sales.netSales | number:'1.2-2' }}</strong></div>
+        <div><span>Esperado</span><strong>${{ cortePrintReport.closure.expectedCash | number:'1.2-2' }}</strong></div>
+        <div><span>Contado</span><strong>${{ cortePrintReport.closure.declaredCash | number:'1.2-2' }}</strong></div>
+        <div><span>Diferencia</span><strong>{{ cortePrintReport.closure.difference >= 0 ? '+' : '' }}${{ cortePrintReport.closure.difference | number:'1.2-2' }}</strong></div>
+      </section>
+
+      <section class="close-print-section">
+        <h4>Ventas</h4>
+        <table>
+          <thead>
+            <tr>
+              <th>Folio</th>
+              <th>Hora</th>
+              <th>Pago</th>
+              <th>Productos</th>
+              <th>Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let sale of cortePrintReport.sales">
+              <td>{{ sale.folio }}</td>
+              <td>{{ sale.createdAt | date:'shortTime' }}</td>
+              <td>{{ sale.payment.method }}</td>
+              <td>
+                <span class="print-line-item" *ngFor="let item of sale.items">
+                  {{ item.quantity | number:'1.0-3' }} {{ item.unit }} {{ item.name }} (${{ item.total | number:'1.2-2' }})
+                </span>
+              </td>
+              <td>${{ sale.total | number:'1.2-2' }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+    </article>
+  </section>
+
+  <section class="ticket-overlay" *ngIf="ticketActivo && ultimoTicket">
+    <div class="ticket-dialog">
+      <div class="ticket-toolbar screen-only">
+        <div>
+          <span>Ticket emitido</span>
+          <strong>{{ ultimoTicket.sale.folio }}</strong>
+        </div>
+        <div>
+          <button type="button" (click)="imprimirTicket()">
+            <ion-icon name="print-outline"></ion-icon>
+            Imprimir
+          </button>
+          <button type="button" class="icon-button" (click)="cerrarTicket()">
+            <ion-icon name="close-outline"></ion-icon>
+          </button>
+        </div>
+      </div>
+
+      <article class="ticket-print">
+        <header>
+          <h2>{{ ultimoTicket.store.name }}</h2>
+          <p>{{ ultimoTicket.store.address }}</p>
+          <p *ngIf="ultimoTicket.store.phone">{{ ultimoTicket.store.phone }}</p>
+        </header>
+
+        <div class="ticket-meta">
+          <span>Folio</span>
+          <strong>{{ ultimoTicket.sale.folio }}</strong>
+          <span>Fecha</span>
+          <strong>{{ ultimoTicket.sale.createdAt | date:'short' }}</strong>
+          <span>Cajero</span>
+          <strong>{{ ultimoTicket.sale.cashier.name }}</strong>
+        </div>
+
+        <div class="ticket-items">
+          <div class="ticket-line" *ngFor="let item of ultimoTicket.sale.items">
+            <span>{{ item.quantity | number:'1.0-3' }} {{ item.unit }} · {{ item.name }}</span>
+            <strong>${{ item.total | number:'1.2-2' }}</strong>
+          </div>
+        </div>
+
+        <div class="ticket-totals">
+          <div>
+            <span>Subtotal</span>
+            <strong>${{ ultimoTicket.sale.subtotal | number:'1.2-2' }}</strong>
+          </div>
+          <div>
+            <span>Descuento</span>
+            <strong>${{ ultimoTicket.sale.discount | number:'1.2-2' }}</strong>
+          </div>
+          <div>
+            <span>Impuesto</span>
+            <strong>${{ ultimoTicket.sale.tax | number:'1.2-2' }}</strong>
+          </div>
+          <div class="ticket-total">
+            <span>Total</span>
+            <strong>${{ ultimoTicket.sale.total | number:'1.2-2' }}</strong>
+          </div>
+          <div>
+            <span>Pago</span>
+            <strong>{{ ultimoTicket.sale.payment.method }}</strong>
+          </div>
+          <div *ngIf="ultimoTicket.sale.payment.method === 'EFECTIVO'">
+            <span>Cambio</span>
+            <strong>${{ ultimoTicket.sale.payment.change | number:'1.2-2' }}</strong>
+          </div>
+        </div>
+
+        <footer>
+          <p>{{ ultimoTicket.footer }}</p>
+        </footer>
+      </article>
+    </div>
+  </section>
+</ion-content>

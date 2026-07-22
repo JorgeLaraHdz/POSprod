@@ -1,0 +1,53 @@
+<ion-content class="login-page">
+  <main class="login-shell">
+    <section class="login-panel">
+      <div class="brand-mark">
+        <ion-icon name="storefront-outline"></ion-icon>
+      </div>
+
+      <div class="login-copy">
+        <span>Caja conectada a MongoDB</span>
+        <h1>Kodevia POS</h1>
+        <p>Inicia sesión para abrir caja, vender, registrar productos y emitir tickets.</p>
+      </div>
+
+      <form class="login-form" (ngSubmit)="login()">
+        <label>
+          Usuario
+          <ion-input
+            name="username"
+            [(ngModel)]="username"
+            autocomplete="username"
+            autocapitalize="off"
+            spellcheck="false">
+          </ion-input>
+        </label>
+
+        <label>
+          Contraseña
+          <ion-input
+            name="password"
+            type="password"
+            [(ngModel)]="password"
+            autocomplete="current-password">
+          </ion-input>
+        </label>
+
+        <div class="login-error" *ngIf="error">
+          <ion-icon name="warning-outline"></ion-icon>
+          <span>{{ error }}</span>
+        </div>
+
+        <ion-button type="submit" expand="block" [disabled]="loading || !username || !password">
+          <ion-icon name="log-in-outline" slot="start"></ion-icon>
+          {{ loading ? 'Entrando...' : 'Entrar a caja' }}
+        </ion-button>
+      </form>
+
+      <div class="login-hint">
+        <ion-icon name="lock-closed-outline"></ion-icon>
+        <span>Usuario inicial: admin · Contraseña: admin123</span>
+      </div>
+    </section>
+  </main>
+</ion-content>

@@ -1,0 +1,293 @@
+<ion-content class="products-page">
+  <header class="inventory-header">
+    <div class="header-title">
+      <a routerLink="/pos" class="back-link" aria-label="Volver al POS">
+        <ion-icon name="arrow-back-outline"></ion-icon>
+      </a>
+      <div>
+        <span>Catálogo</span>
+        <h1>Registro de productos</h1>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <label class="import-button">
+        <ion-icon name="cloud-upload-outline"></ion-icon>
+        {{ importing ? 'Importando...' : 'Importar CSV' }}
+        <input type="file" accept=".csv,text/csv" (change)="importProducts($event)" [disabled]="importing">
+      </label>
+      <button type="button" (click)="newProduct()">
+        <ion-icon name="add-circle-outline"></ion-icon>
+        Nuevo
+      </button>
+      <button type="button" (click)="loadProducts()">
+        <ion-icon name="refresh-outline"></ion-icon>
+        Actualizar
+      </button>
+    </div>
+  </header>
+
+  <main class="inventory-layout">
+    <section class="product-form-panel">
+      <div class="panel-heading">
+        <ion-icon name="pricetag-outline"></ion-icon>
+        <div>
+          <h2>{{ selectedProductId ? 'Editar producto' : 'Producto nuevo' }}</h2>
+          <p>Define precio, unidad, existencias, proveedor y acceso rápido.</p>
+        </div>
+      </div>
+
+      <form class="product-form" (ngSubmit)="saveProduct()">
+        <label class="span-2">
+          Nombre
+          <ion-input name="name" [(ngModel)]="form.name" placeholder="Ej. Café americano"></ion-input>
+        </label>
+
+        <label>
+          SKU
+          <ion-input name="sku" [(ngModel)]="form.sku" placeholder="CAFE001"></ion-input>
+        </label>
+
+        <label>
+          Código / barras
+          <ion-input name="barcode" [(ngModel)]="form.barcode" placeholder="750..."></ion-input>
+        </label>
+
+        <label>
+          Categoría
+          <ion-input name="category" [(ngModel)]="form.category" placeholder="General"></ion-input>
+        </label>
+
+        <label>
+          Proveedor
+          <select name="supplierId" [(ngModel)]="form.supplierId">
+            <option [ngValue]="null">Sin proveedor</option>
+            <option *ngFor="let supplier of suppliers; trackBy: trackSupplier" [ngValue]="supplier.id">
+              {{ supplier.name }}{{ supplier.active ? '' : ' (inactivo)' }}
+            </option>
+          </select>
+        </label>
+
+        <label>
+          SKU del proveedor
+          <ion-input name="supplierSku" [(ngModel)]="form.supplierSku" placeholder="Opcional"></ion-input>
+        </label>
+
+        <label>
+          Tipo
+          <select name="type" [(ngModel)]="form.type" (change)="syncType()">
+            <option *ngFor="let type of types" [value]="type">{{ type }}</option>
+          </select>
+        </label>
+
+        <label>
+          Unidad
+          <select name="unit" [(ngModel)]="form.unit">
+            <option *ngFor="let unit of units" [value]="unit">{{ unit }}</option>
+          </select>
+        </label>
+
+        <label>
+          Precio
+          <input name="price" type="number" step="0.01" min="0" [(ngModel)]="form.price">
+        </label>
+
+        <label>
+          Costo
+          <input name="cost" type="number" step="0.01" min="0" [(ngModel)]="form.cost">
+        </label>
+
+        <label>
+          Stock
+          <input name="stock" type="number" step="0.001" min="0" [(ngModel)]="form.stock" [disabled]="form.type === 'SERVICIO'">
+        </label>
+
+        <label>
+          Stock mínimo
+          <input name="minStock" type="number" step="0.001" min="0" [(ngModel)]="form.minStock" [disabled]="form.type === 'SERVICIO'">
+        </label>
+
+        <label>
+          Stock objetivo
+          <input name="targetStock" type="number" step="0.001" min="0" [(ngModel)]="form.targetStock" [disabled]="form.type === 'SERVICIO'" placeholder="Automático">
+        </label>
+
+        <label>
+          Impuesto
+          <input name="taxRate" type="number" step="0.01" min="0" [(ngModel)]="form.taxRate">
+        </label>
+
+        <div class="switch-row">
+          <label class="checkline">
+            <input name="quickSale" type="checkbox" [(ngModel)]="form.quickSale">
+            Acceso rápido
+          </label>
+
+          <label class="checkline">
+            <input name="active" type="checkbox" [(ngModel)]="form.active">
+            Activo
+          </label>
+        </div>
+
+        <div class="form-feedback span-2" *ngIf="message || error" [class.error]="error">
+          {{ error || message }}
+        </div>
+
+        <div class="import-feedback span-2" *ngIf="importResult">
+          <strong>{{ importResult.created }} nuevos · {{ importResult.updated }} actualizados</strong>
+          <small *ngIf="importResult.errors.length">
+            {{ importResult.errors.length }} filas con observaciones.
+          </small>
+        </div>
+
+        <ion-button type="submit" class="span-2" [disabled]="saving">
+          <ion-icon name="save-outline" slot="start"></ion-icon>
+          {{ saving ? 'Guardando...' : 'Guardar producto' }}
+        </ion-button>
+      </form>
+    </section>
+
+    <section class="products-list-panel">
+      <div class="search-box">
+        <ion-icon name="search-outline"></ion-icon>
+        <input
+          type="search"
+          placeholder="Buscar por nombre, SKU, código, categoría o proveedor"
+          [(ngModel)]="search"
+          (input)="applyFilter()">
+      </div>
+
+      <div class="list-meta">
+        <span>{{ filteredProducts.length }} productos</span>
+        <strong *ngIf="loading">Cargando...</strong>
+      </div>
+
+      <div class="product-list">
+        <article
+          class="product-row"
+          *ngFor="let product of filteredProducts; trackBy: trackProduct"
+          [class.selected]="product.id === selectedProductId"
+          [class.inactive]="!product.active">
+          <button type="button" class="product-main" (click)="selectProduct(product)">
+            <span class="product-icon">
+              <ion-icon name="cube-outline"></ion-icon>
+            </span>
+            <span>
+              <strong>{{ product.name }}</strong>
+              <small>{{ product.sku }} · {{ product.category }}</small>
+              <small class="supplier-meta">
+                {{ supplierName(product.supplierId) }}{{ product.supplierSku ? ' · ' + product.supplierSku : '' }}
+              </small>
+            </span>
+          </button>
+
+          <div class="product-data">
+            <span>{{ product.unit }}</span>
+            <strong>${{ product.price | number:'1.2-2' }}</strong>
+            <small>Stock: {{ product.stock === null ? 'N/A' : (product.stock | number:'1.0-3') }}</small>
+          </div>
+
+          <button type="button" class="icon-btn" (click)="selectProduct(product)" aria-label="Editar producto">
+            <ion-icon name="create-outline"></ion-icon>
+          </button>
+
+          <button type="button" class="icon-btn danger" (click)="deactivateProduct(product)" aria-label="Desactivar producto">
+            <ion-icon name="trash-outline"></ion-icon>
+          </button>
+        </article>
+      </div>
+    </section>
+
+    <section class="suppliers-panel">
+      <div class="supplier-panel-heading">
+        <div class="panel-heading compact">
+          <ion-icon name="business-outline"></ion-icon>
+          <div>
+            <h2>Proveedores</h2>
+            <p>Asigna contactos para preparar los reportes de reposición por proveedor.</p>
+          </div>
+        </div>
+
+        <button type="button" class="new-supplier-button" (click)="newSupplier()">
+          <ion-icon name="add-circle-outline"></ion-icon>
+          Nuevo proveedor
+        </button>
+      </div>
+
+      <div class="supplier-layout">
+        <form class="supplier-form" (ngSubmit)="saveSupplier()">
+          <label>
+            Nombre
+            <input name="supplierName" [(ngModel)]="supplierForm.name" placeholder="Proveedor">
+          </label>
+
+          <label>
+            Contacto
+            <input name="supplierContact" [(ngModel)]="supplierForm.contactName" placeholder="Nombre del contacto">
+          </label>
+
+          <label>
+            Correo
+            <input name="supplierEmail" type="email" [(ngModel)]="supplierForm.email" placeholder="compras@proveedor.com">
+          </label>
+
+          <label>
+            Teléfono
+            <input name="supplierPhone" type="tel" [(ngModel)]="supplierForm.phone" placeholder="Teléfono">
+          </label>
+
+          <label class="supplier-span-2">
+            Dirección
+            <input name="supplierAddress" [(ngModel)]="supplierForm.address" placeholder="Domicilio del proveedor">
+          </label>
+
+          <label class="supplier-span-2">
+            Notas
+            <input name="supplierNotes" [(ngModel)]="supplierForm.notes" placeholder="Condiciones, días de entrega u observaciones">
+          </label>
+
+          <label class="supplier-checkline">
+            <input name="supplierActive" type="checkbox" [(ngModel)]="supplierForm.active">
+            Proveedor activo
+          </label>
+
+          <div class="supplier-feedback" *ngIf="supplierMessage || supplierError" [class.error]="supplierError">
+            {{ supplierError || supplierMessage }}
+          </div>
+
+          <ion-button type="submit" [disabled]="savingSupplier">
+            <ion-icon name="save-outline" slot="start"></ion-icon>
+            {{ savingSupplier ? 'Guardando...' : (selectedSupplierId ? 'Actualizar' : 'Agregar') }}
+          </ion-button>
+        </form>
+
+        <div class="supplier-directory">
+          <div class="supplier-list-meta">
+            <span>{{ suppliers.length }} proveedores</span>
+            <strong *ngIf="loadingSuppliers">Cargando...</strong>
+          </div>
+
+          <div class="supplier-list">
+            <article
+              class="supplier-row"
+              *ngFor="let supplier of suppliers; trackBy: trackSupplier"
+              [class.selected]="supplier.id === selectedSupplierId"
+              [class.inactive]="!supplier.active">
+              <button type="button" class="supplier-main" (click)="selectSupplier(supplier)">
+                <strong>{{ supplier.name }}</strong>
+                <small>{{ supplier.contactName || 'Sin contacto' }} · {{ supplier.phone || supplier.email || 'Sin datos de contacto' }}</small>
+              </button>
+              <button type="button" class="supplier-status" (click)="toggleSupplier(supplier)">
+                {{ supplier.active ? 'Activo' : 'Inactivo' }}
+              </button>
+            </article>
+
+            <div class="supplier-empty" *ngIf="!loadingSuppliers && suppliers.length === 0">
+              Registra el primer proveedor para asociarlo a tus productos.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</ion-content>
